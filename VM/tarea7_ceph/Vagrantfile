@@ -1,0 +1,45 @@
+# -*- mode: ruby -*-
+# LAB 3 (Tarea 7) adaptado a VirtualBox en Windows.
+# ceph1 recibe 4 discos extra de 8 GB (en VirtualBox aparecen como /dev/sdb a /dev/sde).
+# La carpeta del lab se comparte en /vagrant: ahí van los logs de evidencia y el traspaso de keyrings.
+ENV["VAGRANT_EXPERIMENTAL"] = "disks"
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "generic/ubuntu2204"
+  config.vm.synced_folder ".", "/vagrant"
+  config.vm.boot_timeout = 900
+
+  nodes = {
+    "ceph1"  => "10.10.0.11",
+    "client" => "10.10.0.20"
+  }
+  hosts = nodes.map { |n, ip| "#{ip} #{n}" }.join("\\n")
+
+  nodes.each do |name, ip|
+    config.vm.define name do |node|
+      node.vm.hostname = name
+      node.vm.network "private_network", ip: ip
+
+      node.vm.provider "virtualbox" do |vb|
+        vb.name = "lab3-#{name}"
+        vb.cpus = 2
+        vb.memory = name == "ceph1" ? 4096 : 2048
+      end
+
+      if name == "ceph1"
+        (1..4).each { |i| node.vm.disk :disk, size: "8GB", name: "osd#{i}" }
+      end
+
+      node.vm.provision "shell", inline: <<-SHELL
+        grep -q ceph1 /etc/hosts || printf '#{hosts}\\n' >> /etc/hosts
+        apt-get update -qq
+        apt-get install -y -qq chrony
+        systemctl enable --now chrony
+        chronyc makestep || true
+        BRC=/home/vagrant/.bashrc
+        grep -q Carlos_Robles $BRC || echo 'export PS1="[Carlos_Robles-1IL143] \\u@\\h:\\w$ "' >> $BRC
+        grep -q PGBIN $BRC || echo 'export PGBIN=$(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V | tail -1)' >> $BRC
+      SHELL
+    end
+  end
+end

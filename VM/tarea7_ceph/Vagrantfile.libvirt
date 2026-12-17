@@ -1,0 +1,40 @@
+# -*- mode: ruby -*-
+# LAB 3 — 2 VMs: 1 nodo Ceph (concentra MON/MGR/4 OSD/MDS) + 1 cliente, una sola red.
+# Uso: vagrant up   (provider libvirt; VirtualBox: quitá las opciones libvirt__*)
+#
+# Requisitos del host: vagrant + vagrant-libvirt + qemu/kvm.
+# ceph1 recibe 4 discos extra de 8 GB (/dev/vdb a /dev/vde) para los OSD.
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "generic/ubuntu2204"
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+
+  nodes = {
+    "ceph1"  => "10.10.0.11",
+    "client" => "10.10.0.20"
+  }
+  hosts = nodes.map { |n, ip| "#{ip} #{n}" }.join("\\n")
+
+  nodes.each do |name, ip|
+    config.vm.define name do |node|
+      node.vm.hostname = name
+      node.vm.network "private_network", ip: ip,
+        libvirt__network_name: "lab3-public"
+
+      node.vm.provider "libvirt" do |lv|
+        lv.cpus = 2
+        lv.memory = name == "ceph1" ? 4096 : 2048
+        if name == "ceph1"
+          (1..4).each { |i| lv.storage :file, :size => "8G" }
+        end
+      end
+
+      node.vm.provision "shell", inline: <<-SHELL
+        grep -q ceph1 /etc/hosts || printf '#{hosts}\\n' >> /etc/hosts
+        apt-get update -qq
+        apt-get install -y -qq chrony
+        systemctl enable --now chrony
+      SHELL
+    end
+  end
+end
